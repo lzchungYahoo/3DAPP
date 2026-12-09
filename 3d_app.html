@@ -1,0 +1,1963 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>臺中市立清水高級中等學校 — 3D校舍空間導覽 APP (115學年度)</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Noto Sans TC & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700;900&display=swap" rel="stylesheet">
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <!-- Three.js & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden;
+      font-family: 'Noto Sans TC', 'Inter', sans-serif;
+      background: #0f172a;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+
+    /* Glassmorphism Panels */
+    .glass {
+      background: rgba(255, 255, 255, 0.86);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      box-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.25);
+    }
+    .glass-dark {
+      background: rgba(15, 23, 42, 0.82);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.45);
+    }
+
+    /* 3D Projected Building Labels */
+    .building-label {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      pointer-events: auto;
+      cursor: pointer;
+      z-index: 10;
+      transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+    .building-label:hover {
+      transform: translate(-50%, -110%) scale(1.08);
+      z-index: 15;
+    }
+    .label-pill {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #0f172a;
+      background: rgba(255, 255, 255, 0.92);
+      border: 1.5px solid rgba(14, 165, 233, 0.55);
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.22);
+      white-space: nowrap;
+    }
+    .label-pill.active {
+      background: #0284c7;
+      color: #ffffff;
+      border-color: #ffffff;
+      box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.35), 0 8px 18px rgba(2, 132, 199, 0.45);
+    }
+    .label-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+    }
+
+    /* Custom Scrollbar */
+    .custom-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+    .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.45); border-radius: 999px; }
+    .custom-scroll::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.7); }
+
+    /* Room Pulse Highlight */
+    @keyframes roomPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(2, 132, 199, 0.7); transform: scale(1); }
+      50% { box-shadow: 0 0 0 8px rgba(2, 132, 199, 0); transform: scale(1.03); }
+    }
+    .room-highlight {
+      animation: roomPulse 1.1s ease-in-out 3;
+      border-color: #0284c7 !important;
+      background-color: #e0f2fe !important;
+    }
+
+    /* Typing Dots */
+    .typing-dot {
+      width: 6px; height: 6px; border-radius: 50%; background: #64748b;
+      animation: bounceDot 1.2s infinite ease-in-out;
+    }
+    .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+    .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounceDot {
+      0%, 80%, 100% { transform: scale(0.6); opacity: 0.5; }
+      40% { transform: scale(1.1); opacity: 1; }
+    }
+  </style>
+</head>
+<body class="text-slate-800">
+
+  <!-- 3D Canvas Container -->
+  <div id="canvas-container"></div>
+
+  <!-- 3D Labels Overlay -->
+  <div id="labels-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+
+  <!-- Top Header Bar -->
+  <header class="fixed top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 pointer-events-none">
+    <!-- Left: School Brand & Sidebar Toggle -->
+    <div class="glass rounded-2xl px-3 py-2 flex items-center gap-2.5 pointer-events-auto shrink-0">
+      <button id="btn-toggle-left" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-sky-100 text-slate-700 hover:text-sky-700 flex items-center justify-center transition" title="切換校舍導覽選單">
+        <i class="fa-solid fa-bars"></i>
+      </button>
+      <div class="flex items-center gap-2">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-600 to-indigo-700 text-white flex items-center justify-center font-black text-sm shadow-md">
+          清中
+        </div>
+        <div class="hidden sm:block leading-tight">
+          <h1 class="text-sm font-extrabold text-slate-900 tracking-tight">臺中市立清水高中 3D校舍導覽</h1>
+          <p class="text-[11px] text-slate-500 font-medium">115學年度校舍空間分佈圖 · 智慧校園</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Center: Global Room Search -->
+    <div class="relative flex-1 max-w-md pointer-events-auto">
+      <div class="glass rounded-2xl flex items-center px-3 py-2 gap-2 focus-within:ring-2 focus-within:ring-sky-500 transition">
+        <i class="fa-solid fa-magnifying-glass text-slate-400 text-sm"></i>
+        <input id="global-search" type="text" autocomplete="off"
+          placeholder="搜尋教室、班級(101)、處室(教務處)、AED、餐廳..."
+          class="w-full bg-transparent text-sm text-slate-800 placeholder-slate-400 outline-none" />
+        <button id="btn-clear-search" class="hidden text-slate-400 hover:text-slate-600 text-sm px-1">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <!-- Search Dropdown -->
+      <div id="search-results" class="hidden absolute top-full left-0 right-0 mt-2 glass rounded-2xl max-h-80 overflow-y-auto custom-scroll p-2 z-50"></div>
+    </div>
+
+    <!-- Right: Mode Controls, AI Guide, Settings -->
+    <div class="glass rounded-2xl px-2 py-1.5 flex items-center gap-1.5 pointer-events-auto shrink-0">
+      <button id="btn-lighting" class="h-9 px-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-bold flex items-center gap-1.5 transition" title="切換日景/黃昏/夜景">
+        <i id="icon-lighting" class="fa-solid fa-sun"></i>
+        <span id="text-lighting" class="hidden md:inline">日景</span>
+      </button>
+      <button id="btn-style-mode" class="h-9 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition" title="切換3D寫實/空間分區色塊">
+        <i class="fa-solid fa-layer-group"></i>
+        <span id="text-style-mode" class="hidden lg:inline">寫實</span>
+      </button>
+      <button id="btn-toggle-ai" class="h-9 px-3 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md transition">
+        <i class="fa-solid fa-robot"></i>
+        <span class="hidden sm:inline">AI導覽員</span>
+      </button>
+      <button id="btn-open-settings" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition" title="Cloudflare Pages / Gemini API 設定">
+        <i class="fa-solid fa-gear"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- Left Collapsible Sidebar: Building List & Inspector -->
+  <aside id="left-sidebar" class="fixed top-20 bottom-20 left-3 w-[320px] max-w-[calc(100vw-24px)] z-20 flex flex-col gap-2.5 transition-transform duration-300 pointer-events-auto">
+    <!-- Legend Card -->
+    <div class="glass rounded-2xl px-3.5 py-2.5 shrink-0">
+      <div class="flex items-center justify-between mb-1.5">
+        <span class="text-xs font-bold text-slate-700"><i class="fa-solid fa-map text-sky-600 mr-1.5"></i>115學年度空間圖例</span>
+        <span class="text-[10px] text-slate-400">點擊建物檢視樓層</span>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5 text-[11px] font-semibold">
+        <div class="flex items-center gap-1.5 bg-white/90 border border-slate-300 rounded-lg px-2 py-1 text-slate-700">
+          <span class="w-2.5 h-2.5 rounded-sm bg-white border border-slate-400 shrink-0"></span>教學空間
+        </div>
+        <div class="flex items-center gap-1.5 bg-amber-50 border border-amber-300 rounded-lg px-2 py-1 text-amber-800">
+          <span class="w-2.5 h-2.5 rounded-sm bg-amber-300 border border-amber-500 shrink-0"></span>行政空間
+        </div>
+        <div class="flex items-center gap-1.5 bg-sky-50 border border-sky-300 rounded-lg px-2 py-1 text-sky-800">
+          <span class="w-2.5 h-2.5 rounded-sm bg-sky-300 border border-sky-500 shrink-0"></span>公用空間
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Panel: Switches between Building Directory & Building Inspector -->
+    <div class="glass rounded-2xl flex-1 flex flex-col overflow-hidden">
+      <!-- Directory View -->
+      <div id="view-directory" class="flex-1 flex flex-col overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-200/70 flex items-center justify-between shrink-0">
+          <h2 class="text-sm font-extrabold text-slate-800">校舍與場地總覽 (12處)</h2>
+          <button id="btn-open-wayfinding" class="text-xs font-bold text-sky-600 hover:text-sky-700 bg-sky-50 hover:bg-sky-100 px-2.5 py-1 rounded-lg transition">
+            <i class="fa-solid fa-route mr-1"></i>路徑導航
+          </button>
+        </div>
+        <div id="building-list" class="flex-1 overflow-y-auto custom-scroll p-2.5 space-y-1.5"></div>
+      </div>
+
+      <!-- Building Inspector View -->
+      <div id="view-inspector" class="hidden flex-1 flex flex-col overflow-hidden">
+        <div class="px-3.5 py-3 border-b border-slate-200/70 bg-gradient-to-r from-sky-50/90 to-indigo-50/60 shrink-0">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <button id="btn-back-directory" class="text-xs font-bold text-slate-600 hover:text-sky-700 flex items-center gap-1">
+              <i class="fa-solid fa-arrow-left"></i> 返回總覽
+            </button>
+            <button id="btn-nav-to-this" class="text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white px-2.5 py-1 rounded-lg shadow-sm transition">
+              <i class="fa-solid fa-location-arrow mr-1"></i>設為導航目的地
+            </button>
+          </div>
+          <h2 id="insp-title" class="text-base font-black text-slate-900">建築名稱</h2>
+          <p id="insp-desc" class="text-xs text-slate-600 mt-0.5 leading-relaxed"></p>
+          <div id="insp-facilities" class="flex flex-wrap gap-1 mt-2"></div>
+        </div>
+        <!-- Floor Tabs -->
+        <div id="insp-floor-tabs" class="flex items-center gap-1 px-3 py-2 border-b border-slate-200/70 overflow-x-auto custom-scroll shrink-0 bg-white/50"></div>
+        <!-- Room List -->
+        <div id="insp-rooms" class="flex-1 overflow-y-auto custom-scroll p-3 space-y-2"></div>
+      </div>
+
+      <!-- Wayfinding View -->
+      <div id="view-wayfinding" class="hidden flex-1 flex flex-col overflow-hidden">
+        <div class="px-3.5 py-3 border-b border-slate-200/70 bg-emerald-50/80 shrink-0">
+          <div class="flex items-center justify-between mb-1.5">
+            <button id="btn-back-from-nav" class="text-xs font-bold text-slate-600 hover:text-emerald-700 flex items-center gap-1">
+              <i class="fa-solid fa-arrow-left"></i> 返回總覽
+            </button>
+            <button id="btn-clear-route" class="text-xs font-bold text-rose-600 hover:text-rose-700">
+              <i class="fa-solid fa-trash-can mr-1"></i>清除路線
+            </button>
+          </div>
+          <h2 class="text-sm font-black text-slate-900"><i class="fa-solid fa-route text-emerald-600 mr-1.5"></i>校內 3D 步行導航</h2>
+        </div>
+        <div class="p-3.5 space-y-3 overflow-y-auto custom-scroll flex-1">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">起點位置</label>
+            <select id="nav-start" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">目的地建築</label>
+            <select id="nav-end" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500"></select>
+          </div>
+          <button id="btn-start-route" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-md transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-person-walking"></i> 開始 3D 路徑規劃
+          </button>
+          <div id="route-summary" class="hidden rounded-xl bg-white/90 border border-emerald-200 p-3 space-y-2">
+            <div class="flex items-center justify-between text-xs font-bold text-emerald-800 border-b border-emerald-100 pb-2">
+              <span id="route-distance"><i class="fa-solid fa-ruler mr-1"></i>約 120 公尺</span>
+              <span id="route-time"><i class="fa-regular fa-clock mr-1"></i>步行約 2 分鐘</span>
+            </div>
+            <ol id="route-steps" class="text-xs text-slate-700 space-y-1.5 list-decimal list-inside leading-relaxed"></ol>
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Right Collapsible Drawer: AI Campus Tour Guide -->
+  <aside id="ai-drawer" class="fixed top-20 bottom-20 right-3 w-[360px] max-w-[calc(100vw-24px)] z-30 glass rounded-2xl flex flex-col overflow-hidden transition-transform duration-300 translate-x-[120%]">
+    <!-- Header -->
+    <div class="px-4 py-3 bg-gradient-to-r from-sky-600 to-indigo-700 text-white flex items-center justify-between shrink-0">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-sm">
+          <i class="fa-solid fa-robot"></i>
+        </div>
+        <div>
+          <h3 class="text-sm font-extrabold leading-tight">清水小幫手 AI 導覽員</h3>
+          <p class="text-[10px] text-sky-100">支援 115學年度校舍查詢 · 3D聯動導航</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1">
+        <button id="btn-tts-toggle" class="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center text-xs transition" title="開關語音朗讀">
+          <i id="icon-tts" class="fa-solid fa-volume-high"></i>
+        </button>
+        <button id="btn-close-ai" class="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center text-sm transition">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Guided Tour Banner -->
+    <div class="px-3 py-2 bg-sky-50 border-b border-sky-100 flex items-center justify-between gap-2 shrink-0">
+      <div class="text-[11px] font-semibold text-sky-900">
+        <i class="fa-solid fa-headphones text-sky-600 mr-1"></i>想快速認識校園？
+      </div>
+      <button id="btn-auto-tour" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold shadow-sm transition flex items-center gap-1">
+        <i class="fa-solid fa-play"></i> <span>一鍵自動語音導覽</span>
+      </button>
+    </div>
+
+    <!-- Chat Messages -->
+    <div id="ai-messages" class="flex-1 overflow-y-auto custom-scroll p-3 space-y-3 bg-slate-50/50"></div>
+
+    <!-- Preset Questions -->
+    <div class="px-3 py-2 border-t border-slate-200/70 bg-white/70 shrink-0">
+      <div class="flex gap-1.5 overflow-x-auto custom-scroll pb-1">
+        <button class="preset-q shrink-0 text-[11px] font-semibold bg-white hover:bg-sky-50 border border-slate-200 hover:border-sky-300 text-slate-700 px-2.5 py-1 rounded-full transition">教務處、學務處、總務處分別在哪一棟？</button>
+        <button class="preset-q shrink-0 text-[11px] font-semibold bg-white hover:bg-sky-50 border border-slate-200 hover:border-sky-300 text-slate-700 px-2.5 py-1 rounded-full transition">從校門怎麼走到學生餐廳與演藝廳？</button>
+        <button class="preset-q shrink-0 text-[11px] font-semibold bg-white hover:bg-sky-50 border border-slate-200 hover:border-sky-300 text-slate-700 px-2.5 py-1 rounded-full transition">介紹樂學樓與六藝樓的特色專科教室</button>
+        <button class="preset-q shrink-0 text-[11px] font-semibold bg-white hover:bg-sky-50 border border-slate-200 hover:border-sky-300 text-slate-700 px-2.5 py-1 rounded-full transition">校內哪裡有 AED、健康中心和員生社？</button>
+        <button class="preset-q shrink-0 text-[11px] font-semibold bg-white hover:bg-sky-50 border border-slate-200 hover:border-sky-300 text-slate-700 px-2.5 py-1 rounded-full transition">我要找 VR 教室和創客教室</button>
+      </div>
+    </div>
+
+    <!-- Chat Input -->
+    <form id="ai-form" class="p-2.5 bg-white border-t border-slate-200 flex items-center gap-1.5 shrink-0">
+      <button type="button" id="btn-voice-input" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-600 flex items-center justify-center transition shrink-0" title="語音輸入">
+        <i class="fa-solid fa-microphone"></i>
+      </button>
+      <input id="ai-input" type="text" placeholder="輸入問題，例如：212班在哪？"
+        class="flex-1 bg-slate-100 rounded-xl px-3 py-2 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-sky-500" />
+      <button type="submit" class="w-9 h-9 rounded-xl bg-sky-600 hover:bg-sky-700 text-white flex items-center justify-center transition shrink-0">
+        <i class="fa-solid fa-paper-plane text-xs"></i>
+      </button>
+    </form>
+  </aside>
+
+  <!-- Bottom Camera & Quick Action Pill Bar -->
+  <nav class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 glass rounded-full px-2.5 py-1.5 flex items-center gap-1 max-w-[96vw] overflow-x-auto custom-scroll">
+    <button data-cam="overview" class="cam-btn px-3 py-1.5 rounded-full text-xs font-bold bg-sky-600 text-white transition whitespace-nowrap">
+      <i class="fa-solid fa-globe mr-1"></i>鳥瞰全貌
+    </button>
+    <button data-cam="topdown" class="cam-btn px-3 py-1.5 rounded-full text-xs font-bold text-slate-700 hover:bg-slate-200/70 transition whitespace-nowrap">
+      <i class="fa-solid fa-map-location-dot mr-1"></i>俯視平面
+    </button>
+    <button data-cam="gate" class="cam-btn px-3 py-1.5 rounded-full text-xs font-bold text-slate-700 hover:bg-slate-200/70 transition whitespace-nowrap">
+      <i class="fa-solid fa-archway mr-1"></i>校門迎賓
+    </button>
+    <button data-cam="skybridge" class="cam-btn px-3 py-1.5 rounded-full text-xs font-bold text-slate-700 hover:bg-slate-200/70 transition whitespace-nowrap">
+      <i class="fa-solid fa-bridge mr-1"></i>六藝&樂學空橋
+    </button>
+    <div class="w-px h-5 bg-slate-300 mx-1 shrink-0"></div>
+    <button id="btn-autorotate" class="px-3 py-1.5 rounded-full text-xs font-bold text-slate-700 hover:bg-slate-200/70 transition whitespace-nowrap" title="自動環繞旋轉">
+      <i class="fa-solid fa-rotate mr-1"></i>環繞
+    </button>
+  </nav>
+
+  <!-- Auto Tour Floating Progress Banner -->
+  <div id="tour-banner" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-30 glass-dark text-white rounded-2xl px-4 py-2.5 flex items-center gap-3 max-w-[92vw]">
+    <div class="w-8 h-8 rounded-full bg-sky-500 flex items-center justify-center animate-pulse shrink-0">
+      <i class="fa-solid fa-person-walking-luggage text-sm"></i>
+    </div>
+    <div class="min-w-0">
+      <div id="tour-step-title" class="text-xs font-bold text-sky-300">自動校園導覽 (1/9)</div>
+      <div id="tour-step-desc" class="text-xs text-slate-100 truncate max-w-[240px] sm:max-w-md">正在前往校門...</div>
+    </div>
+    <button id="btn-stop-tour" class="px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-600 text-xs font-bold shrink-0">停止</button>
+  </div>
+
+  <!-- Cloudflare Pages / Gemini API Settings Modal -->
+  <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div class="flex items-center gap-2">
+          <div class="w-9 h-9 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center">
+            <i class="fa-solid fa-cloud-arrow-up"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-extrabold text-slate-900">Cloudflare Pages & AI 設定</h3>
+            <p class="text-xs text-slate-500">設定 Gemini API 連線方式（未設定時仍可使用內建智慧離線導覽）</p>
+          </div>
+        </div>
+        <button id="btn-close-settings" class="text-slate-400 hover:text-slate-600 text-lg"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+
+      <div class="space-y-3 text-sm">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">連線模式</label>
+          <select id="cfg-mode" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold">
+            <option value="auto">自動偵測（優先使用環境 / 離線智慧備援）</option>
+            <option value="proxy">Cloudflare Pages Function 代理端點 (/api/gemini)</option>
+            <option value="direct">直接輸入 Gemini API Key (存於本機瀏覽器)</option>
+          </select>
+        </div>
+
+        <div id="cfg-proxy-box" class="hidden">
+          <label class="block text-xs font-bold text-slate-700 mb-1">Pages Function 端點網址</label>
+          <input id="cfg-proxy-url" type="text" value="/api/gemini" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+          <p class="text-[11px] text-slate-500 mt-1">部署至 Cloudflare Pages 時，建議建立 <code>functions/api/gemini.js</code> 隱藏金鑰。</p>
+        </div>
+
+        <div id="cfg-key-box" class="hidden">
+          <label class="block text-xs font-bold text-slate-700 mb-1">Gemini API Key</label>
+          <input id="cfg-api-key" type="password" placeholder="AIzaSy..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+          <p class="text-[11px] text-slate-500 mt-1">僅儲存於您本機的 <code>localStorage</code>，不會上傳至任何第三方伺服器。</p>
+        </div>
+      </div>
+
+      <div class="bg-slate-50 rounded-2xl p-3 text-xs text-slate-600 space-y-1">
+        <div class="font-bold text-slate-800"><i class="fa-solid fa-rocket text-sky-600 mr-1"></i>Cloudflare Pages 快速部署提示：</div>
+        <p>1. 將本檔案儲存為 <code>index.html</code> 放入資料夾並上傳至 Cloudflare Pages 或 GitHub 連結部署。</p>
+        <p>2. 本頁完全靜態、無需編譯，部署完成即可直接使用 3D 導覽與 AI 問答！</p>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="btn-cancel-settings" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">取消</button>
+        <button id="btn-save-settings" class="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-md">儲存設定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-50 glass-dark text-white px-4 py-2 rounded-full text-xs font-bold shadow-xl"></div>
+
+<script>
+// ============================================================================
+// 1. 115學年度 清水高中校舍空間完整資料庫
+// ============================================================================
+const CAMPUS_DATA = {
+  siwei: {
+    id: 'siwei', name: '四維樓', en: 'Siwei Building',
+    category: 'teaching', color: '#3b82f6',
+    desc: '位於校園北側，東西向四層樓建築。主要為高一班級教室與國文、自然科辦公室，1F 設有員生社，並有空中廊道分別連通圖書館與科學館。',
+    pos: { x: -16, y: 0, z: -34 }, size: { w: 46, h: 16, d: 11 }, floorsCount: 4,
+    facilities: ['西側電梯', '無障礙廁所', '員生社', '空橋往圖書館', '空橋往科學館'],
+    floors: {
+      '4F': [
+        { name: '113 教室', type: 'teaching' }, { name: '112 教室', type: 'teaching' },
+        { name: '111 教室', type: 'teaching' }, { name: '110 教室', type: 'teaching' },
+        { name: '109 教室', type: 'teaching' }, { name: '無障礙廁所 / 樓梯電梯', type: 'public' }
+      ],
+      '3F': [
+        { name: '108 教室', type: 'teaching' }, { name: '107 教室', type: 'teaching' },
+        { name: '106 教室', type: 'teaching' }, { name: '105 教室', type: 'teaching' },
+        { name: '104 教室', type: 'teaching' }, { name: '東側空中廊道 (往科學館)', type: 'public' }
+      ],
+      '2F': [
+        { name: '國文教室', type: 'teaching' }, { name: '103 教室', type: 'teaching' },
+        { name: '102 教室', type: 'teaching' }, { name: '101 教室', type: 'teaching' },
+        { name: '213 教室', type: 'teaching' }, { name: '308 教室', type: 'teaching' }
+      ],
+      '1F': [
+        { name: '員生社 (合作社)', type: 'public' }, { name: '備用教室', type: 'teaching' },
+        { name: '通廊空間', type: 'public' }, { name: '國文科辦', type: 'admin' },
+        { name: '自然科辦', type: 'admin' }, { name: '無障礙廁所 / 電梯', type: 'public' }
+      ]
+    }
+  },
+  library: {
+    id: 'library', name: '圖書館', en: 'Library',
+    category: 'public', color: '#0ea5e9',
+    desc: '位於校園西北側，南北向建築（B1~3F）。整合閱讀書庫、清水講堂、VR教室、創客教室與美術專科教室，北側以空中廊道連接四維樓。',
+    pos: { x: -35, y: 0, z: -15 }, size: { w: 12, h: 13.5, d: 22 }, floorsCount: 3,
+    facilities: ['清水講堂', 'VR/創客教室', '大小閱覽室', '空橋往四維樓'],
+    floors: {
+      '3F': [
+        { name: '美術教室', type: 'teaching' }, { name: '繪畫教室', type: 'teaching' },
+        { name: '情境導播教室', type: 'teaching' }, { name: '國防教室', type: 'teaching' },
+        { name: '服務隊辦公室', type: 'admin' }
+      ],
+      '2F': [
+        { name: 'VR 教室', type: 'teaching' }, { name: '創客教室', type: 'teaching' },
+        { name: '大閱覽室', type: 'public' }, { name: '小閱覽室', type: 'public' }
+      ],
+      '1F': [
+        { name: '清水講堂', type: 'public' }, { name: '書庫', type: 'public' },
+        { name: '圖書館辦公室', type: 'admin' }
+      ],
+      'B1': [
+        { name: '自主學習教室', type: 'teaching' }, { name: '儲物室', type: 'admin' }
+      ]
+    }
+  },
+  science: {
+    id: 'science', name: '科學館', en: 'Science Building',
+    category: 'teaching', color: '#10b981',
+    desc: '位於上中庭東側，南北向建築（B1~3F）。規劃物理、化學、生物實驗室與數學、地理、藝術生活專科教室，東側設有大型自行車遮雨棚。',
+    pos: { x: 8, y: 0, z: -14 }, size: { w: 12, h: 13.5, d: 24 }, floorsCount: 3,
+    facilities: ['理化生實驗室', '社團教室', '自行車遮雨棚', '空橋往四維樓'],
+    floors: {
+      '3F': [
+        { name: '物理器材室', type: 'teaching' }, { name: '物理教室 1', type: 'teaching' },
+        { name: '物理教室 2', type: 'teaching' }, { name: '多功能教室', type: 'teaching' },
+        { name: '社團教室', type: 'public' }
+      ],
+      '2F': [
+        { name: '生物教室 1', type: 'teaching' }, { name: '準備室', type: 'teaching' },
+        { name: '生物教室 2', type: 'teaching' }, { name: '數學教室', type: 'teaching' },
+        { name: '地理教室', type: 'teaching' }, { name: '社團教室', type: 'public' }
+      ],
+      '1F': [
+        { name: '化學教室 1', type: 'teaching' }, { name: '藥品室', type: 'teaching' },
+        { name: '化學教室 2', type: 'teaching' }, { name: '藝術生活教室', type: 'teaching' },
+        { name: '設備組辦公室', type: 'admin' }, { name: '教師會 / 教師聯誼室', type: 'admin' }
+      ],
+      'B1': [
+        { name: '倉庫', type: 'admin' }, { name: '社團教室', type: 'public' }
+      ]
+    }
+  },
+  hongdao: {
+    id: 'hongdao', name: '弘道樓', en: 'Hongdao Building',
+    category: 'teaching', color: '#6366f1',
+    desc: '位於校園中央核心，東西向五層樓建築。主要為高二、高三班級教室，1F 設有學務處、教官室、社會科辦，通廊配備 AED 急救設備，西側緊鄰校門與守衛室。',
+    pos: { x: -16, y: 0, z: 3 }, size: { w: 42, h: 20, d: 11 }, floorsCount: 5,
+    facilities: ['東側電梯', '無障礙廁所', 'AED 急救設備', '學務處/教官室', '鄰近校門'],
+    floors: {
+      '5F': [
+        { name: '212 教室', type: 'teaching' }, { name: '211 教室', type: 'teaching' },
+        { name: '210 教室', type: 'teaching' }, { name: '209 教室', type: 'teaching' },
+        { name: '208 教室', type: 'teaching' }, { name: '207 教室', type: 'teaching' }
+      ],
+      '4F': [
+        { name: '206 教室', type: 'teaching' }, { name: '205 教室', type: 'teaching' },
+        { name: '204 教室', type: 'teaching' }, { name: '203 教室', type: 'teaching' },
+        { name: '202 教室', type: 'teaching' }, { name: '201 教室', type: 'teaching' }
+      ],
+      '3F': [
+        { name: '313 教室', type: 'teaching' }, { name: '312 教室', type: 'teaching' },
+        { name: '311 教室', type: 'teaching' }, { name: '310 教室', type: 'teaching' },
+        { name: '309 教室', type: 'teaching' }, { name: '307 教室', type: 'teaching' }
+      ],
+      '2F': [
+        { name: '306 教室', type: 'teaching' }, { name: '305 教室', type: 'teaching' },
+        { name: '304 教室', type: 'teaching' }, { name: '303 教室', type: 'teaching' },
+        { name: '302 教室', type: 'teaching' }, { name: '301 教室', type: 'teaching' }
+      ],
+      '1F': [
+        { name: '教官室', type: 'admin' }, { name: '學務處', type: 'admin' },
+        { name: '通廊 / AED 急救設備', type: 'public' }, { name: '社辦', type: 'public' },
+        { name: '社會科辦', type: 'admin' }, { name: '東側電梯 / 無障礙廁所', type: 'public' }
+      ]
+    }
+  },
+  auditorium: {
+    id: 'auditorium', name: '禮堂', en: 'Auditorium',
+    category: 'public', color: '#f59e0b',
+    desc: '位於校門與弘道樓南側，三層樓挑高建築。1F 設有總務處、人事室、會計室與校史室，2~3F 為大型集會舞台與座位區。',
+    pos: { x: -20, y: 0, z: 19 }, size: { w: 28, h: 13, d: 13 }, floorsCount: 3,
+    facilities: ['總務處', '人事室/會計室', '校史室', '大型集會禮堂'],
+    floors: {
+      '3F': [
+        { name: '上層座位區', type: 'public' }, { name: '空調機房', type: 'public' }
+      ],
+      '2F': [
+        { name: '後台', type: 'public' }
+      ],
+      '1F': [
+        { name: '總務處', type: 'admin' }, { name: '人事室', type: 'admin' },
+        { name: '會計室', type: 'admin' }, { name: '校史室', type: 'public' },
+        { name: '儲物室 (東西兩側)', type: 'admin' }
+      ]
+    }
+  },
+  liuyi: {
+    id: 'liuyi', name: '六藝樓', en: 'Liuyi Building',
+    category: 'admin', color: '#f97316',
+    desc: '位於校園中東側，南北向四層樓建築（B1~4F）。為行政核心與音樂班重鎮：1F 教務處與健康中心，2F 校長室與輔導室，3~4F 設有電腦教室與 23 間琴房，南側有空中廊道橫跨新興路連通樂學樓。',
+    pos: { x: 8, y: 0, z: 20 }, size: { w: 12, h: 17, d: 24 }, floorsCount: 4,
+    facilities: ['教務處/健康中心', '校長室/輔導室', '琴房1-23', '空橋往樂學樓', 'B1停車場'],
+    floors: {
+      '4F': [
+        { name: '打擊教室 (二間)', type: 'teaching' }, { name: '理論教室', type: 'teaching' },
+        { name: '琴房 18-23', type: 'teaching' }, { name: '欣賞教室', type: 'teaching' },
+        { name: '階梯教室', type: 'teaching' }
+      ],
+      '3F': [
+        { name: '主儀室', type: 'admin' }, { name: '電腦教室', type: 'teaching' },
+        { name: '自習室', type: 'teaching' }, { name: '琴房 1-17', type: 'teaching' }
+      ],
+      '2F': [
+        { name: '校長室', type: 'admin' }, { name: '會議室 2 / 秘書室', type: 'admin' },
+        { name: '會議室 1', type: 'admin' }, { name: '輔導室', type: 'admin' },
+        { name: '諮商室 1-3', type: 'admin' }
+      ],
+      '1F': [
+        { name: '教務處', type: 'admin' }, { name: '健康中心', type: 'admin' },
+        { name: '數學科辦', type: 'admin' }, { name: '英文科辦', type: 'admin' },
+        { name: '印刷室', type: 'admin' }
+      ],
+      'B1': [
+        { name: '停車場', type: 'public' }
+      ]
+    }
+  },
+  music: {
+    id: 'music', name: '音樂館', en: 'Music Building',
+    category: 'teaching', color: '#ec4899',
+    desc: '位於六藝樓南側、活動中心北側，二層樓建築。1F 為體育組與體適能教室，2F 為音樂教室。',
+    pos: { x: 4, y: 0, z: 37 }, size: { w: 11, h: 9, d: 9 }, floorsCount: 2,
+    facilities: ['體育組', '體適能教室', '音樂教室'],
+    floors: {
+      '2F': [
+        { name: '音樂教室', type: 'teaching' }
+      ],
+      '1F': [
+        { name: '體育組', type: 'admin' }, { name: '體適能教室', type: 'teaching' }
+      ]
+    }
+  },
+  activity: {
+    id: 'activity', name: '活動中心與桌球室', en: 'Activity Center & Table Tennis',
+    category: 'public', color: '#06b6d4',
+    desc: '位於主校區東南側、新興路西側。包含寬敞的室內活動中心、東側桌球室、南側無障礙廁所，以及最南端的資源回收場。',
+    pos: { x: 8, y: 0, z: 53 }, size: { w: 17, h: 11, d: 20 }, floorsCount: 1,
+    facilities: ['室內球場', '桌球室', '無障礙廁所', '資源回收場'],
+    floors: {
+      '1F': [
+        { name: '活動中心 (室內綜合球場)', type: 'public' },
+        { name: '桌球室 (東側)', type: 'public' },
+        { name: '廁所與無障礙廁所 (南側)', type: 'public' },
+        { name: '資源回收場 (最南端)', type: 'public' }
+      ]
+    }
+  },
+  sports: {
+    id: 'sports', name: '運動場區', en: 'Sports Field',
+    category: 'public', color: '#ef4444',
+    desc: '位於校園西南側，擁有標準紅色 PU 跑道、中央綠色草坪與戶外籃球場，是同學課餘運動與校慶競賽的主要場地。',
+    pos: { x: -24, y: 0, z: 45 }, size: { w: 36, h: 1, d: 30 }, floorsCount: 1,
+    facilities: ['PU 跑道', '中央草坪', '戶外籃球場'],
+    floors: {
+      '1F': [
+        { name: '標準紅色 PU 跑道', type: 'public' },
+        { name: '中央綠色草坪區', type: 'public' },
+        { name: '戶外籃球場', type: 'public' }
+      ]
+    }
+  },
+  dorm: {
+    id: 'dorm', name: '學生宿舍', en: 'Student Dormitory',
+    category: 'public', color: '#8b5cf6',
+    desc: '位於校園東北側、中航路北側，提供遠道學子安全舒適的住宿空間，B1 設有休閒活動室。',
+    pos: { x: 35, y: 0, z: -15 }, size: { w: 18, h: 16, d: 11 }, floorsCount: 4,
+    facilities: ['1F-4F 學生寢室', 'B1 休閒活動室'],
+    floors: {
+      '1F-4F': [
+        { name: '學生寢室 (1F-4F)', type: 'public' }
+      ],
+      'B1': [
+        { name: '休閒活動室', type: 'public' }
+      ]
+    }
+  },
+  lexue: {
+    id: 'lexue', name: '樂學樓', en: 'Lexue Building',
+    category: 'teaching', color: '#14b8a6',
+    desc: '位於校園東南側（新興路以東、中航路以南），透過橫跨新興路的空中廊道與六藝樓相連。設有學生餐廳、演藝廳、生活科技/烹飪/家政/劇場/韻律等特色專科教室，以及美麗的南側生態池。',
+    pos: { x: 37, y: 0, z: 33 }, size: { w: 22, h: 17, d: 26 }, floorsCount: 4,
+    facilities: ['學生餐廳', '演藝廳', '電梯/無障礙廁所', '生態池', '空橋往六藝樓'],
+    floors: {
+      '4F': [
+        { name: '生活科技教室 (北棟)', type: 'teaching' },
+        { name: '烹飪教室 (中棟)', type: 'teaching' },
+        { name: '家政教室 (中棟)', type: 'teaching' }
+      ],
+      '3F': [
+        { name: '生涯教室 (北棟)', type: 'teaching' },
+        { name: '語言教室 (北棟)', type: 'teaching' },
+        { name: '114 / 214 / 314 教室 (中棟)', type: 'teaching' },
+        { name: '護理教室 (南棟)', type: 'teaching' },
+        { name: '音樂辦公 (南棟)', type: 'admin' }
+      ],
+      '2F': [
+        { name: '劇場教室 (北棟)', type: 'teaching' },
+        { name: '演藝廳上層 (中棟)', type: 'public' },
+        { name: '歷史教室 (南棟)', type: 'teaching' },
+        { name: '公民教室 (南棟)', type: 'teaching' },
+        { name: '地科教室 (南棟)', type: 'teaching' }
+      ],
+      '1F': [
+        { name: '韻律教室 (北棟)', type: 'teaching' },
+        { name: '演藝廳 (中棟)', type: 'public' },
+        { name: '廚房 (南棟)', type: 'public' },
+        { name: '學生餐廳 (南棟)', type: 'public' },
+        { name: '景觀生態池 (南棟)', type: 'public' }
+      ],
+      'B1': [
+        { name: '停車場 (中棟)', type: 'public' }
+      ]
+    }
+  },
+  gate: {
+    id: 'gate', name: '校門與守衛室', en: 'Main Gate & Guardhouse',
+    category: 'public', color: '#64748b',
+    desc: '清水高中主要出入口，位於校園西側、弘道樓與禮堂之間，設有守衛室維護校園安全。',
+    pos: { x: -43, y: 0, z: 10 }, size: { w: 6, h: 5, d: 8 }, floorsCount: 1,
+    facilities: ['守衛室', '主要出入口'],
+    floors: {
+      '1F': [
+        { name: '校門迎賓廣場', type: 'public' },
+        { name: '守衛室', type: 'admin' }
+      ]
+    }
+  }
+};
+
+// Wayfinding Graph Nodes & Edges (Campus Walkways & Skybridges)
+const NAV_NODES = {
+  gate:       { x: -42, y: 0.6, z: 10, label: '校門與守衛室' },
+  hongdao:    { x: -16, y: 0.6, z: 10, label: '弘道樓 1F 通廊' },
+  courtyardW: { x: -24, y: 0.6, z: -14, label: '西側中庭步道' },
+  library:    { x: -28, y: 0.6, z: -15, label: '圖書館入口' },
+  siwei:      { x: -16, y: 0.6, z: -27, label: '四維樓 1F 通廊' },
+  science:    { x: 1,   y: 0.6, z: -14, label: '科學館入口' },
+  auditorium: { x: -20, y: 0.6, z: 12, label: '禮堂前廣場' },
+  liuyi:      { x: 1,   y: 0.6, z: 20, label: '六藝樓入口' },
+  skybridgeW: { x: 14,  y: 7.5, z: 31, label: '六藝樓南側空中廊道入口' },
+  skybridgeE: { x: 26,  y: 7.5, z: 31, label: '樂學樓空中廊道出口' },
+  lexue:      { x: 28,  y: 0.6, z: 33, label: '樂學樓中庭/餐廳' },
+  music:      { x: -2,  y: 0.6, z: 37, label: '音樂館入口' },
+  activity:   { x: -1,  y: 0.6, z: 50, label: '活動中心與桌球室' },
+  sports:     { x: -16, y: 0.6, z: 34, label: '運動場區入口' },
+  crossroad:  { x: 20,  y: 0.6, z: 2,  label: '中航路與新興路口' },
+  dorm:       { x: 35,  y: 0.6, z: -8, label: '學生宿舍入口' }
+};
+
+const NAV_EDGES = [
+  ['gate', 'hongdao'], ['gate', 'auditorium'],
+  ['hongdao', 'courtyardW'], ['hongdao', 'auditorium'], ['hongdao', 'liuyi'], ['hongdao', 'science'],
+  ['courtyardW', 'library'], ['courtyardW', 'siwei'], ['courtyardW', 'science'],
+  ['siwei', 'science'], ['siwei', 'library'],
+  ['auditorium', 'sports'], ['auditorium', 'liuyi'],
+  ['liuyi', 'skybridgeW'], ['skybridgeW', 'skybridgeE'], ['skybridgeE', 'lexue'],
+  ['liuyi', 'music'], ['music', 'activity'], ['music', 'sports'],
+  ['science', 'crossroad'], ['liuyi', 'crossroad'], ['crossroad', 'dorm'], ['crossroad', 'lexue']
+];
+
+// ============================================================================
+// 2. THREE.JS 3D SCENE SETUP
+// ============================================================================
+let scene, camera, renderer, controls, raycaster, mouse;
+let buildingGroups = {};
+let buildingMeshes = [];
+let windowMaterials = [];
+let selectionHalo = null;
+let routeGroup = null;
+let routeParticles = [];
+let routeCurve = null;
+
+let currentLighting = 'day'; // 'day' | 'sunset' | 'night'
+let isZoneColorMode = false;
+let selectedBuildingId = null;
+let autoRotate = false;
+
+// Camera Fly-to Animation State
+let camAnim = { active: false, startPos: null, endPos: null, startTarget: null, endTarget: null, startTime: 0, duration: 900 };
+
+// Lights
+let ambientLight, sunLight, hemiLight;
+
+function init3D() {
+  const container = document.getElementById('canvas-container');
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xdbeafe);
+  scene.fog = new THREE.FogExp2(0xdbeafe, 0.0038);
+
+  camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.5, 500);
+  camera.position.set(-55, 62, 82);
+
+  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  container.appendChild(renderer.domElement);
+
+  controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.06;
+  controls.maxPolarAngle = Math.PI / 2 - 0.04;
+  controls.minDistance = 18;
+  controls.maxDistance = 180;
+  controls.target.set(0, 0, 12);
+
+  raycaster = new THREE.Raycaster();
+  mouse = new THREE.Vector2();
+
+  // Lights
+  hemiLight = new THREE.HemisphereLight(0xffffff, 0x94a3b8, 0.65);
+  scene.add(hemiLight);
+
+  ambientLight = new THREE.AmbientLight(0xffffff, 0.35);
+  scene.add(ambientLight);
+
+  sunLight = new THREE.DirectionalLight(0xfffbeb, 0.95);
+  sunLight.position.set(55, 90, 45);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.width = 2048;
+  sunLight.shadow.mapSize.height = 2048;
+  sunLight.shadow.camera.near = 10;
+  sunLight.shadow.camera.far = 240;
+  const d = 85;
+  sunLight.shadow.camera.left = -d;
+  sunLight.shadow.camera.right = d;
+  sunLight.shadow.camera.top = d;
+  sunLight.shadow.camera.bottom = -d;
+  sunLight.shadow.bias = -0.0005;
+  scene.add(sunLight);
+
+  buildCampusEnvironment();
+  buildAllBuildings();
+  buildSkybridgesAndExtras();
+  buildSelectionHalo();
+  createBuildingLabels();
+
+  // Event Listeners
+  window.addEventListener('resize', onWindowResize);
+  renderer.domElement.addEventListener('pointerdown', onPointerDown);
+  renderer.domElement.addEventListener('pointerup', onPointerUp);
+
+  animate();
+}
+
+function buildCampusEnvironment() {
+  // Base Ground
+  const groundGeo = new THREE.PlaneGeometry(240, 240);
+  const groundMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.92 });
+  const ground = new THREE.Mesh(groundGeo, groundMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.1;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  // Main Campus Green Lawn Base
+  const campusLawn = new THREE.Mesh(
+    new THREE.BoxGeometry(64, 0.2, 108),
+    new THREE.MeshStandardMaterial({ color: 0x86efac, roughness: 0.9 })
+  );
+  campusLawn.position.set(-14, 0, 12);
+  campusLawn.receiveShadow = true;
+  scene.add(campusLawn);
+
+  // East Campus Lawn (Dorm & Lexue)
+  const eastLawn1 = new THREE.Mesh(
+    new THREE.BoxGeometry(30, 0.2, 32),
+    new THREE.MeshStandardMaterial({ color: 0x86efac, roughness: 0.9 })
+  );
+  eastLawn1.position.set(37, 0, -15);
+  eastLawn1.receiveShadow = true;
+  scene.add(eastLawn1);
+
+  const eastLawn2 = new THREE.Mesh(
+    new THREE.BoxGeometry(32, 0.2, 42),
+    new THREE.MeshStandardMaterial({ color: 0x86efac, roughness: 0.9 })
+  );
+  eastLawn2.position.set(38, 0, 32);
+  eastLawn2.receiveShadow = true;
+  scene.add(eastLawn2);
+
+  // Paved Courtyards
+  const plazaMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.85 });
+  const upperPlaza = new THREE.Mesh(new THREE.BoxGeometry(30, 0.25, 22), plazaMat);
+  upperPlaza.position.set(-14, 0.02, -14);
+  upperPlaza.receiveShadow = true;
+  scene.add(upperPlaza);
+
+  const mainPath = new THREE.Mesh(new THREE.BoxGeometry(46, 0.25, 8), plazaMat);
+  mainPath.position.set(-19, 0.02, 10.5);
+  mainPath.receiveShadow = true;
+  scene.add(mainPath);
+
+  // Roads: 新興路 (North-South) & 中航路 (East-West)
+  const roadMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9 });
+  const xinxingRoad = new THREE.Mesh(new THREE.BoxGeometry(7, 0.15, 130), roadMat);
+  xinxingRoad.position.set(20, 0.01, 12);
+  xinxingRoad.receiveShadow = true;
+  scene.add(xinxingRoad);
+
+  const zhonghangRoad = new THREE.Mesh(new THREE.BoxGeometry(45, 0.15, 7), roadMat);
+  zhonghangRoad.position.set(42, 0.01, 2);
+  zhonghangRoad.receiveShadow = true;
+  scene.add(zhonghangRoad);
+
+  // Road Dashed Lines
+  const dashMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+  for (let z = -45; z <= 70; z += 6) {
+    const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 2.5), dashMat);
+    dash.rotation.x = -Math.PI / 2;
+    dash.position.set(20, 0.1, z);
+    scene.add(dash);
+  }
+  for (let x = 25; x <= 60; x += 6) {
+    const dash = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 0.3), dashMat);
+    dash.rotation.x = -Math.PI / 2;
+    dash.position.set(x, 0.1, 2);
+    scene.add(dash);
+  }
+
+  // Trees around campus
+  const treePositions = [
+    [-40, -30], [-40, -5], [-40, 25], [-40, 45], [-40, 60],
+    [-25, -24], [-6, -24], [-25, -4], [-6, -4],
+    [15, -30], [15, -2], [15, 38], [15, 62],
+    [26, -22], [48, -22], [26, 12], [50, 15], [50, 48]
+  ];
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8 });
+  treePositions.forEach(([tx, tz]) => {
+    const g = new THREE.Group();
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.45, 2.2, 6), trunkMat);
+    trunk.position.y = 1.1;
+    trunk.castShadow = true;
+    const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(1.8, 0), leafMat);
+    crown.position.y = 3.2;
+    crown.castShadow = true;
+    g.add(trunk, crown);
+    g.position.set(tx, 0.1, tz);
+    scene.add(g);
+  });
+}
+
+function buildAllBuildings() {
+  Object.values(CAMPUS_DATA).forEach(b => {
+    const group = new THREE.Group();
+    group.userData = { buildingId: b.id };
+
+    if (b.id === 'sports') {
+      buildSportsField(group, b);
+    } else if (b.id === 'gate') {
+      buildMainGate(group, b);
+    } else {
+      buildArchitecturalBuilding(group, b);
+    }
+
+    group.position.set(b.pos.x, b.pos.y, b.pos.z);
+    scene.add(group);
+    buildingGroups[b.id] = group;
+  });
+}
+
+function buildArchitecturalBuilding(group, b) {
+  const { w, h, d } = b.size;
+  const wallColor = b.category === 'admin' ? 0xfef3c7 : (b.category === 'public' ? 0xe0f2fe : 0xf8fafc);
+  const accentColor = new THREE.Color(b.color);
+
+  // Main Body
+  const bodyMat = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.65, metalness: 0.05 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bodyMat);
+  body.position.y = h / 2 + 0.1;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  body.userData = { buildingId: b.id, isMainBody: true, origColor: wallColor, zoneColor: b.color };
+  group.add(body);
+  buildingMeshes.push(body);
+
+  // Roof Trim / Parapet
+  const roofMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.5 });
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 0.8, d + 0.6), roofMat);
+  roof.position.y = h + 0.5;
+  roof.castShadow = true;
+  roof.userData = { buildingId: b.id };
+  group.add(roof);
+  buildingMeshes.push(roof);
+
+  // Auditorium arched roof detail
+  if (b.id === 'auditorium') {
+    const arch = new THREE.Mesh(
+      new THREE.CylinderGeometry(d * 0.45, d * 0.45, w - 1, 16, 1, false, 0, Math.PI),
+      new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.5 })
+    );
+    arch.rotation.z = Math.PI / 2;
+    arch.position.y = h + 0.6;
+    arch.castShadow = true;
+    group.add(arch);
+  }
+
+  // Floor Divider Strips & Windows
+  const floors = b.floorsCount || 3;
+  const floorH = h / floors;
+  const winMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8, roughness: 0.2, metalness: 0.4,
+    emissive: 0x000000, emissiveIntensity: 0
+  });
+  windowMaterials.push(winMat);
+
+  for (let f = 0; f < floors; f++) {
+    const y = f * floorH + floorH * 0.55 + 0.1;
+    // Front & Back windows
+    const winW = Math.max(2, w - 2.4);
+    const frontWin = new THREE.Mesh(new THREE.BoxGeometry(winW, floorH * 0.42, d + 0.15), winMat);
+    frontWin.position.y = y;
+    group.add(frontWin);
+
+    // Side windows
+    const winD = Math.max(2, d - 2.4);
+    const sideWin = new THREE.Mesh(new THREE.BoxGeometry(w + 0.15, floorH * 0.42, winD), winMat);
+    sideWin.position.y = y;
+    group.add(sideWin);
+  }
+
+  // Eco-Pond for 樂學樓 (South side)
+  if (b.id === 'lexue') {
+    const pond = new THREE.Mesh(
+      new THREE.CylinderGeometry(4.2, 4.2, 0.3, 24),
+      new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.15, metalness: 0.3 })
+    );
+    pond.position.set(5, 0.2, d / 2 + 4.5);
+    group.add(pond);
+  }
+
+  // 自行車遮雨棚 for 科學館 (East side)
+  if (b.id === 'science') {
+    const shed = new THREE.Mesh(
+      new THREE.BoxGeometry(3.5, 0.3, d - 2),
+      new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.6 })
+    );
+    shed.position.set(w / 2 + 2, 3.2, 0);
+    shed.castShadow = true;
+    group.add(shed);
+  }
+}
+
+function buildSportsField(group, b) {
+  // Red Running Track
+  const track = new THREE.Mesh(
+    new THREE.BoxGeometry(32, 0.3, 24),
+    new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.85 })
+  );
+  track.position.y = 0.18;
+  track.receiveShadow = true;
+  track.userData = { buildingId: b.id, isMainBody: true, origColor: 0xdc2626, zoneColor: b.color };
+  group.add(track);
+  buildingMeshes.push(track);
+
+  // Green Infield
+  const infield = new THREE.Mesh(
+    new THREE.BoxGeometry(22, 0.34, 14),
+    new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.9 })
+  );
+  infield.position.y = 0.19;
+  infield.receiveShadow = true;
+  infield.userData = { buildingId: b.id };
+  group.add(infield);
+  buildingMeshes.push(infield);
+
+  // Outdoor Basketball Court (South-East corner of sports field)
+  const court = new THREE.Mesh(
+    new THREE.BoxGeometry(10, 0.36, 6.5),
+    new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.8 })
+  );
+  court.position.set(0, 0.2, 0);
+  group.add(court);
+}
+
+function buildMainGate(group, b) {
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.6 });
+  const p1 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 4.5, 1.4), pillarMat);
+  p1.position.set(0, 2.25, -3.2);
+  p1.castShadow = true;
+  const p2 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 4.5, 1.4), pillarMat);
+  p2.position.set(0, 2.25, 3.2);
+  p2.castShadow = true;
+  const arch = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.0, 8.2), new THREE.MeshStandardMaterial({ color: 0x0284c7 }));
+  arch.position.set(0, 4.6, 0);
+  arch.castShadow = true;
+
+  // 守衛室
+  const guard = new THREE.Mesh(
+    new THREE.BoxGeometry(3.2, 3.2, 3.2),
+    new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.7 })
+  );
+  guard.position.set(2.4, 1.6, -3.5);
+  guard.castShadow = true;
+  guard.userData = { buildingId: b.id };
+  p1.userData = { buildingId: b.id };
+  p2.userData = { buildingId: b.id };
+  arch.userData = { buildingId: b.id };
+
+  group.add(p1, p2, arch, guard);
+  buildingMeshes.push(p1, p2, arch, guard);
+}
+
+function buildSkybridgesAndExtras() {
+  const bridgeMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85, roughness: 0.3 });
+
+  // 1. 四維樓 <-> 圖書館
+  const b1 = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.6, 6), bridgeMat);
+  b1.position.set(-35, 8.5, -27.5);
+  b1.castShadow = true;
+  scene.add(b1);
+
+  // 2. 四維樓 <-> 科學館
+  const b2 = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.6, 7), bridgeMat);
+  b2.position.set(8, 10.5, -28);
+  b2.castShadow = true;
+  scene.add(b2);
+
+  // 3. 六藝樓 <-> 樂學樓 (橫跨新興路)
+  const b3 = new THREE.Mesh(new THREE.BoxGeometry(15, 2.8, 3.6), bridgeMat);
+  b3.position.set(20, 7.5, 31);
+  b3.castShadow = true;
+  scene.add(b3);
+}
+
+function buildSelectionHalo() {
+  const geo = new THREE.RingGeometry(1, 1.25, 48);
+  const mat = new THREE.MeshBasicMaterial({ color: 0x0ea5e9, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+  selectionHalo = new THREE.Mesh(geo, mat);
+  selectionHalo.rotation.x = -Math.PI / 2;
+  selectionHalo.position.y = 0.35;
+  selectionHalo.visible = false;
+  scene.add(selectionHalo);
+}
+
+// ============================================================================
+// 3. 3D LABELS & INTERACTION
+// ============================================================================
+const labelElements = {};
+
+function createBuildingLabels() {
+  const layer = document.getElementById('labels-layer');
+  layer.innerHTML = '';
+  Object.values(CAMPUS_DATA).forEach(b => {
+    const el = document.createElement('div');
+    el.className = 'building-label';
+    el.innerHTML = `
+      <div class="label-pill" id="pill-${b.id}">
+        <span class="label-dot" style="background:${b.color}"></span>
+        <span>${b.name}</span>
+      </div>`;
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      selectBuilding(b.id);
+    });
+    layer.appendChild(el);
+    labelElements[b.id] = el;
+  });
+}
+
+function updateLabelsPosition() {
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  Object.values(CAMPUS_DATA).forEach(b => {
+    const el = labelElements[b.id];
+    if (!el) return;
+    const v = new THREE.Vector3(b.pos.x, b.size.h + 2.5, b.pos.z);
+    v.project(camera);
+    if (v.z > 1) {
+      el.style.display = 'none';
+    } else {
+      el.style.display = 'block';
+      const x = (v.x * 0.5 + 0.5) * width;
+      const y = (-v.y * 0.5 + 0.5) * height;
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+    }
+  });
+}
+
+let pointerDownPos = { x: 0, y: 0 };
+function onPointerDown(e) {
+  pointerDownPos = { x: e.clientX, y: e.clientY };
+}
+function onPointerUp(e) {
+  const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+  if (dist > 6) return; // Dragging camera, not clicking
+  mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+  mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(buildingMeshes, false);
+  if (hits.length > 0) {
+    const bId = hits[0].object.userData.buildingId;
+    if (bId) selectBuilding(bId);
+  }
+}
+
+function flyCameraTo(pos, target, duration = 900) {
+  camAnim = {
+    active: true,
+    startPos: camera.position.clone(),
+    endPos: new THREE.Vector3(pos.x, pos.y, pos.z),
+    startTarget: controls.target.clone(),
+    endTarget: new THREE.Vector3(target.x, target.y, target.z),
+    startTime: performance.now(),
+    duration
+  };
+}
+
+function selectBuilding(bId, targetFloor = null, highlightRoomName = null) {
+  const b = CAMPUS_DATA[bId];
+  if (!b) return;
+  selectedBuildingId = bId;
+
+  // Update Label Active State
+  document.querySelectorAll('.label-pill').forEach(p => p.classList.remove('active'));
+  const activePill = document.getElementById(`pill-${bId}`);
+  if (activePill) activePill.classList.add('active');
+
+  // Update Selection Halo
+  const radius = Math.max(b.size.w, b.size.d) * 0.62;
+  selectionHalo.scale.set(radius, radius, 1);
+  selectionHalo.position.set(b.pos.x, 0.35, b.pos.z);
+  selectionHalo.visible = true;
+
+  // Fly Camera
+  flyCameraTo(
+    { x: b.pos.x - 24, y: Math.max(24, b.size.h + 16), z: b.pos.z + 32 },
+    { x: b.pos.x, y: b.size.h * 0.3, z: b.pos.z }
+  );
+
+  // Open Left Sidebar Inspector
+  openLeftSidebar();
+  renderInspector(b, targetFloor, highlightRoomName);
+}
+
+// ============================================================================
+// 4. LIGHTING & VISUAL STYLE MODES
+// ============================================================================
+function cycleLighting() {
+  const modes = ['day', 'sunset', 'night'];
+  currentLighting = modes[(modes.indexOf(currentLighting) + 1) % modes.length];
+  const icon = document.getElementById('icon-lighting');
+  const text = document.getElementById('text-lighting');
+
+  if (currentLighting === 'day') {
+    scene.background = new THREE.Color(0xdbeafe);
+    scene.fog.color.setHex(0xdbeafe);
+    sunLight.color.setHex(0xfffbeb);
+    sunLight.intensity = 0.95;
+    sunLight.position.set(55, 90, 45);
+    ambientLight.intensity = 0.35;
+    hemiLight.intensity = 0.65;
+    windowMaterials.forEach(m => { m.emissive.setHex(0x000000); m.emissiveIntensity = 0; });
+    icon.className = 'fa-solid fa-sun'; text.textContent = '日景';
+  } else if (currentLighting === 'sunset') {
+    scene.background = new THREE.Color(0xfdba74);
+    scene.fog.color.setHex(0xfdba74);
+    sunLight.color.setHex(0xf97316);
+    sunLight.intensity = 1.1;
+    sunLight.position.set(-70, 30, 40);
+    ambientLight.intensity = 0.3;
+    hemiLight.intensity = 0.45;
+    windowMaterials.forEach(m => { m.emissive.setHex(0xfef08a); m.emissiveIntensity = 0.25; });
+    icon.className = 'fa-solid fa-cloud-sun'; text.textContent = '黃昏';
+  } else {
+    scene.background = new THREE.Color(0x0f172a);
+    scene.fog.color.setHex(0x0f172a);
+    sunLight.color.setHex(0x6366f1);
+    sunLight.intensity = 0.35;
+    sunLight.position.set(30, 80, -40);
+    ambientLight.intensity = 0.18;
+    hemiLight.intensity = 0.2;
+    windowMaterials.forEach(m => { m.emissive.setHex(0xfde047); m.emissiveIntensity = 0.85; });
+    icon.className = 'fa-solid fa-moon'; text.textContent = '夜景';
+  }
+}
+
+function toggleStyleMode() {
+  isZoneColorMode = !isZoneColorMode;
+  document.getElementById('text-style-mode').textContent = isZoneColorMode ? '分區' : '寫實';
+  buildingMeshes.forEach(m => {
+    if (m.userData.isMainBody) {
+      if (isZoneColorMode) {
+        const b = CAMPUS_DATA[m.userData.buildingId];
+        const mapColor = b.category === 'admin' ? 0xfbbf24 : (b.category === 'public' ? 0x38bdf8 : 0xffffff);
+        m.material.color.setHex(mapColor);
+      } else {
+        m.material.color.setHex(m.userData.origColor);
+      }
+    }
+  });
+  showToast(isZoneColorMode ? '已切換至：空間分區色塊模式' : '已切換至：3D 寫實建築模式');
+}
+
+// ============================================================================
+// 5. 3D CAMPUS WAYFINDING (Dijkstra + Glowing Animated Path)
+// ============================================================================
+function findShortestPath(startId, endId) {
+  if (startId === endId) return [startId];
+  const adj = {};
+  Object.keys(NAV_NODES).forEach(k => adj[k] = []);
+  NAV_EDGES.forEach(([a, b]) => {
+    const na = NAV_NODES[a], nb = NAV_NODES[b];
+    const dist = Math.hypot(na.x - nb.x, na.z - nb.z);
+    adj[a].push({ node: b, dist });
+    adj[b].push({ node: a, dist });
+  });
+
+  const dists = {}, prev = {}, unvisited = new Set(Object.keys(NAV_NODES));
+  Object.keys(NAV_NODES).forEach(k => dists[k] = Infinity);
+  dists[startId] = 0;
+
+  while (unvisited.size > 0) {
+    let curr = null;
+    unvisited.forEach(n => { if (curr === null || dists[n] < dists[curr]) curr = n; });
+    if (curr === null || dists[curr] === Infinity || curr === endId) break;
+    unvisited.delete(curr);
+    adj[curr].forEach(({ node, dist }) => {
+      const alt = dists[curr] + dist;
+      if (alt < dists[node]) { dists[node] = alt; prev[node] = curr; }
+    });
+  }
+
+  const path = [];
+  let u = endId;
+  while (u) { path.unshift(u); u = prev[u]; }
+  return path[0] === startId ? path : [startId, endId];
+}
+
+function draw3DRoute(startId, endId) {
+  clear3DRoute();
+  const pathIds = findShortestPath(startId, endId);
+  const points = pathIds.map(id => {
+    const n = NAV_NODES[id];
+    return new THREE.Vector3(n.x, n.y + 0.5, n.z);
+  });
+
+  if (points.length < 2) {
+    showToast('起點與目的地相同！');
+    return;
+  }
+
+  routeGroup = new THREE.Group();
+  routeCurve = new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0.15);
+
+  const tubeGeo = new THREE.TubeGeometry(routeCurve, 80, 0.45, 8, false);
+  const tubeMat = new THREE.MeshStandardMaterial({
+    color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 0.6, roughness: 0.2
+  });
+  routeGroup.add(new THREE.Mesh(tubeGeo, tubeMat));
+
+  // Moving Glowing Particles
+  routeParticles = [];
+  const pGeo = new THREE.SphereGeometry(0.85, 12, 12);
+  const pMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+  for (let i = 0; i < 6; i++) {
+    const p = new THREE.Mesh(pGeo, pMat);
+    p.userData.t = i / 6;
+    routeGroup.add(p);
+    routeParticles.push(p);
+  }
+  scene.add(routeGroup);
+
+  // Calculate Distance & Steps
+  const totalUnits = routeCurve.getLength();
+  const meters = Math.round(totalUnits * 2.8);
+  const mins = Math.max(1, Math.ceil(meters / 70));
+
+  document.getElementById('route-distance').innerHTML = `<i class="fa-solid fa-ruler mr-1"></i>約 ${meters} 公尺`;
+  document.getElementById('route-time').innerHTML = `<i class="fa-regular fa-clock mr-1"></i>步行約 ${mins} 分鐘`;
+  const stepsEl = document.getElementById('route-steps');
+  stepsEl.innerHTML = pathIds.map((id, idx) => {
+    const label = NAV_NODES[id].label;
+    if (idx === 0) return `<li>從 <b>${label}</b> 出發</li>`;
+    if (idx === pathIds.length - 1) return `<li>抵達目的地：<b>${label}</b></li>`;
+    return `<li>行經 <b>${label}</b></li>`;
+  }).join('');
+  document.getElementById('route-summary').classList.remove('hidden');
+
+  // Frame camera to route midpoint
+  const mid = routeCurve.getPoint(0.5);
+  flyCameraTo({ x: mid.x - 32, y: 45, z: mid.z + 42 }, { x: mid.x, y: 2, z: mid.z });
+  showToast(`已規劃路線：${CAMPUS_DATA[startId].name} → ${CAMPUS_DATA[endId].name}`);
+}
+
+function clear3DRoute() {
+  if (routeGroup) {
+    scene.remove(routeGroup);
+    routeGroup = null;
+    routeParticles = [];
+    routeCurve = null;
+  }
+  document.getElementById('route-summary').classList.add('hidden');
+}
+
+// ============================================================================
+// 6. UI RENDERING (DIRECTORY, INSPECTOR, SEARCH, WAYFINDING)
+// ============================================================================
+function initUI() {
+  // Populate Building Directory
+  const listEl = document.getElementById('building-list');
+  const navStart = document.getElementById('nav-start');
+  const navEnd = document.getElementById('nav-end');
+
+  Object.values(CAMPUS_DATA).forEach(b => {
+    const badgeColor = b.category === 'admin' ? 'bg-amber-100 text-amber-800' : (b.category === 'public' ? 'bg-sky-100 text-sky-800' : 'bg-slate-100 text-slate-700');
+    const item = document.createElement('button');
+    item.className = 'w-full text-left p-2.5 rounded-xl bg-white/80 hover:bg-sky-50 border border-slate-200/80 hover:border-sky-300 transition flex items-center justify-between gap-2 group';
+    item.innerHTML = `
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="w-3 h-3 rounded-full shrink-0" style="background:${b.color}"></span>
+        <div class="truncate">
+          <div class="text-sm font-bold text-slate-800 group-hover:text-sky-700 truncate">${b.name}</div>
+          <div class="text-[11px] text-slate-500 truncate">${b.facilities.slice(0, 2).join(' · ')}</div>
+        </div>
+      </div>
+      <span class="text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0 ${badgeColor}">${Object.keys(b.floors).length} 層</span>
+    `;
+    item.addEventListener('click', () => selectBuilding(b.id));
+    listEl.appendChild(item);
+
+    // Populate Wayfinding Selects
+    navStart.add(new Option(b.name, b.id));
+    navEnd.add(new Option(b.name, b.id));
+  });
+  navStart.value = 'gate';
+  navEnd.value = 'lexue';
+
+  // Responsive initial sidebar state on mobile
+  if (window.innerWidth < 768) {
+    document.getElementById('left-sidebar').classList.add('-translate-x-[120%]');
+  }
+}
+
+function renderInspector(b, targetFloor = null, highlightRoomName = null) {
+  document.getElementById('view-directory').classList.add('hidden');
+  document.getElementById('view-wayfinding').classList.add('hidden');
+  document.getElementById('view-inspector').classList.remove('hidden');
+
+  document.getElementById('insp-title').textContent = `${b.name} (${b.en})`;
+  document.getElementById('insp-desc').textContent = b.desc;
+  document.getElementById('insp-facilities').innerHTML = b.facilities.map(f =>
+    `<span class="text-[10px] font-bold bg-white border border-sky-200 text-sky-800 px-2 py-0.5 rounded-full">${f}</span>`
+  ).join('');
+
+  const floorKeys = Object.keys(b.floors);
+  const activeFloor = (targetFloor && b.floors[targetFloor]) ? targetFloor : floorKeys[0];
+
+  const tabsEl = document.getElementById('insp-floor-tabs');
+  tabsEl.innerHTML = '';
+  floorKeys.forEach(fk => {
+    const btn = document.createElement('button');
+    btn.className = `px-3 py-1 rounded-lg text-xs font-bold transition shrink-0 ${fk === activeFloor ? 'bg-sky-600 text-white shadow-sm' : 'bg-white text-slate-600 hover:bg-sky-50 border border-slate-200'}`;
+    btn.textContent = fk;
+    btn.addEventListener('click', () => renderInspector(b, fk));
+    tabsEl.appendChild(btn);
+  });
+
+  const roomsEl = document.getElementById('insp-rooms');
+  const rooms = b.floors[activeFloor] || [];
+  roomsEl.innerHTML = rooms.map(r => {
+    const isHighlight = highlightRoomName && r.name.includes(highlightRoomName);
+    const typeMeta = r.type === 'admin'
+      ? { label: '行政', cls: 'bg-amber-50 border-amber-300 text-amber-900', tag: 'bg-amber-200 text-amber-900' }
+      : (r.type === 'public'
+        ? { label: '公用', cls: 'bg-sky-50 border-sky-300 text-sky-900', tag: 'bg-sky-200 text-sky-900' }
+        : { label: '教學', cls: 'bg-white border-slate-200 text-slate-800', tag: 'bg-slate-200 text-slate-700' });
+    return `
+      <div class="p-2.5 rounded-xl border ${typeMeta.cls} ${isHighlight ? 'room-highlight' : ''} flex items-center justify-between gap-2">
+        <span class="text-xs font-bold">${r.name}</span>
+        <span class="text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0 ${typeMeta.tag}">${typeMeta.label}</span>
+      </div>`;
+  }).join('');
+}
+
+// Global Search
+function handleGlobalSearch(query) {
+  const resEl = document.getElementById('search-results');
+  const clearBtn = document.getElementById('btn-clear-search');
+  const q = query.trim().toLowerCase();
+  if (!q) {
+    resEl.classList.add('hidden');
+    clearBtn.classList.add('hidden');
+    return;
+  }
+  clearBtn.classList.remove('hidden');
+
+  const matches = [];
+  Object.values(CAMPUS_DATA).forEach(b => {
+    if (b.name.toLowerCase().includes(q) || b.en.toLowerCase().includes(q)) {
+      matches.push({ bId: b.id, bName: b.name, floor: Object.keys(b.floors)[0], room: `${b.name} (整棟建築)`, type: b.category });
+    }
+    Object.entries(b.floors).forEach(([floor, rooms]) => {
+      rooms.forEach(r => {
+        if (r.name.toLowerCase().includes(q)) {
+          matches.push({ bId: b.id, bName: b.name, floor, room: r.name, type: r.type });
+        }
+      });
+    });
+  });
+
+  if (matches.length === 0) {
+    resEl.innerHTML = `<div class="p-3 text-center text-xs text-slate-500">找不到符合「${query}」的空間或教室</div>`;
+  } else {
+    resEl.innerHTML = matches.slice(0, 12).map(m => `
+      <button class="search-hit w-full text-left px-3 py-2 rounded-xl hover:bg-sky-50 flex items-center justify-between gap-2 transition"
+        data-bid="${m.bId}" data-floor="${m.floor}" data-room="${m.room}">
+        <div>
+          <div class="text-xs font-bold text-slate-800">${m.room}</div>
+          <div class="text-[11px] text-slate-500">${m.bName} · ${m.floor}</div>
+        </div>
+        <i class="fa-solid fa-location-crosshairs text-sky-500 text-xs"></i>
+      </button>`).join('');
+    resEl.querySelectorAll('.search-hit').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selectBuilding(btn.dataset.bid, btn.dataset.floor, btn.dataset.room);
+        resEl.classList.add('hidden');
+      });
+    });
+  }
+  resEl.classList.remove('hidden');
+}
+
+// ============================================================================
+// 7. AI CAMPUS TOUR GUIDE (Gemini API + Actionable Tags + Smart Local Fallback)
+// ============================================================================
+let ttsEnabled = true;
+let isTourRunning = false;
+let tourTimer = null;
+
+function buildCampusSystemPrompt() {
+  const summary = Object.values(CAMPUS_DATA).map(b => {
+    const fl = Object.entries(b.floors).map(([f, rs]) => `${f}: ${rs.map(r => r.name).join('、')}`).join(' | ');
+    return `[${b.id}] ${b.name}: ${b.desc} 樓層配置 => ${fl}`;
+  }).join('\n');
+
+  return `你是「臺中市立清水高級中等學校」115學年度的專屬 3D AI 校園導覽員「清水小幫手」。
+請用親切、專業、簡潔的繁體中文回答訪客、新生與家長的問題。
+以下是 115學年度完整校舍空間資料：
+${summary}
+
+【重要互動指令規則】
+當你的回答提到特定建築或樓層時，請在回覆最後加上對應的互動標籤（系統會自動解析並控制 3D 鏡頭與顯示按鈕）：
+1. 飛往特定建築與樓層：[ACTION:FLY:建築ID:樓層] （例如 [ACTION:FLY:liuyi:1F] 或 [ACTION:FLY:library:2F]）
+2. 規劃兩地步行路線：[ACTION:ROUTE:起點ID:終點ID] （例如 [ACTION:ROUTE:gate:lexue]）
+可用的建築ID：siwei, library, science, hongdao, auditorium, liuyi, music, activity, sports, dorm, lexue, gate。
+請只依據上述真實資料回答，切勿編造不存在的教室。`;
+}
+
+async function askAI(userText) {
+  appendChatMessage('user', userText);
+  const loadingId = appendTypingIndicator();
+
+  const cfgMode = localStorage.getItem('cs_cfg_mode') || 'auto';
+  const proxyUrl = localStorage.getItem('cs_proxy_url') || '/api/gemini';
+  const savedKey = localStorage.getItem('cs_api_key') || '';
+
+  let replyText = null;
+
+  try {
+    if (cfgMode === 'proxy') {
+      const res = await fetch(proxyUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: userText, systemInstruction: buildCampusSystemPrompt() })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        replyText = data.text || data.candidates?.[0]?.content?.parts?.[0]?.text;
+      }
+    } else {
+      const apiKey = cfgMode === 'direct' ? savedKey : '';
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+      const payload = {
+        contents: [{ parts: [{ text: userText }] }],
+        systemInstruction: { parts: [{ text: buildCampusSystemPrompt() }] }
+      };
+      const res = await fetchWithRetry(apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }, 2);
+      if (res && res.ok) {
+        const data = await res.json();
+        replyText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      }
+    }
+  } catch (e) {
+    // Gracefully fallback to local smart engine
+  }
+
+  removeTypingIndicator(loadingId);
+
+  if (!replyText) {
+    replyText = localSmartFallback(userText);
+  }
+
+  processAndDisplayAIReply(replyText);
+}
+
+async function fetchWithRetry(url, options, maxRetries = 2) {
+  for (let i = 0; i <= maxRetries; i++) {
+    try {
+      const res = await fetch(url, options);
+      if (res.ok) return res;
+      if (res.status === 400 || res.status === 401 || res.status === 403) return null;
+    } catch (e) {}
+    await new Promise(r => setTimeout(r, 800 * Math.pow(2, i)));
+  }
+  return null;
+}
+
+function localSmartFallback(q) {
+  const text = q.trim();
+  if (text.includes('教務處') && text.includes('學務處')) {
+    return `清水高中的三大主要行政處室位置如下：\n• **教務處**：位於 **六藝樓 1F**（同樓層還有健康中心、數學/英文科辦）。\n• **學務處**：位於 **弘道樓 1F**（同樓層還有教官室與 AED）。\n• **總務處**：位於 **禮堂 1F**（同樓層還有會計室、人事室與校史室）。\n[ACTION:FLY:liuyi:1F] [ACTION:FLY:hongdao:1F] [ACTION:FLY:auditorium:1F]`;
+  }
+  if (text.includes('餐廳') || text.includes('演藝廳')) {
+    return `**學生餐廳**與**演藝廳**都位於校園東南側的 **樂學樓 1F**！\n從校門出發，建議走弘道樓南側步道至六藝樓，再搭乘**六藝樓南側空中廊道**直接橫跨新興路抵達樂學樓，安全又方便！\n[ACTION:ROUTE:gate:lexue] [ACTION:FLY:lexue:1F]`;
+  }
+  if (text.includes('AED') || text.includes('健康中心') || text.includes('員生社')) {
+    return `校內重要生活與急救設施位置：\n• **AED 急救設備**：位於 **弘道樓 1F 通廊**。\n• **健康中心**：位於 **六藝樓 1F**。\n• **員生社（合作社）**：位於 **四維樓 1F** 西側。\n[ACTION:FLY:hongdao:1F] [ACTION:FLY:liuyi:1F] [ACTION:FLY:siwei:1F]`;
+  }
+  if (text.includes('VR') || text.includes('創客')) {
+    return `**VR 教室**與**創客教室**位於 **圖書館 2F**，同樓層還有大閱覽室與小閱覽室，非常適合進行科技探索與自主學習！\n[ACTION:FLY:library:2F]`;
+  }
+  if (text.includes('樂學樓') || text.includes('六藝樓')) {
+    return `**六藝樓**與**樂學樓**由橫跨新興路的空中廊道相連，是本校最具特色的藝文與專科教學區：\n• **六藝樓**：3F~4F 設有 23 間琴房、打擊教室、理論教室、電腦教室與階梯教室。\n• **樂學樓**：包含 4F 生活科技/烹飪/家政教室、3F 生涯/語言/護理教室、2F 劇場教室、1F 韻律教室與演藝廳。\n[ACTION:FLY:lexue:4F] [ACTION:FLY:liuyi:4F]`;
+  }
+
+  // Generic exact room/building search
+  for (const b of Object.values(CAMPUS_DATA)) {
+    for (const [floor, rooms] of Object.entries(b.floors)) {
+      for (const r of rooms) {
+        const key = r.name.split(' ')[0];
+        if (text.includes(key) || (key.length >= 2 && text.toLowerCase().includes(key.toLowerCase()))) {
+          return `幫您查到了！**${r.name}** 位於 **${b.name} ${floor}**。\n我已經為您將 3D 視角移動到 ${b.name}，並開啟 ${floor} 樓層資訊囉！\n[ACTION:FLY:${b.id}:${floor}] [ACTION:ROUTE:gate:${b.id}]`;
+        }
+      }
+    }
+    if (text.includes(b.name)) {
+      const f = Object.keys(b.floors)[0];
+      return `**${b.name}**（${b.en}）：${b.desc}\n[ACTION:FLY:${b.id}:${f}]`;
+    }
+  }
+
+  return `您好！我是清水小幫手，目前為您服務 115 學年度清水高中 3D 校舍導覽。您可以直接問我任何**班級教室（如 101、212、314）**、**行政處室**或**如何從校門前往某棟建築**，也可以點擊上方「一鍵自動語音導覽」由我帶您逛校園喔！`;
+}
+
+function processAndDisplayAIReply(rawText) {
+  const actions = [];
+  const cleanText = rawText.replace(/\[ACTION:(FLY|ROUTE):([a-z]+):([^\]]+)\]/g, (_, type, p1, p2) => {
+    actions.push({ type, p1, p2 });
+    return '';
+  }).trim();
+
+  appendChatMessage('ai', cleanText, actions);
+  speakText(cleanText.replace(/\*\*/g, ''));
+
+  // Automatically trigger the first action for seamless 3D sync
+  if (actions.length > 0) {
+    const first = actions[0];
+    if (first.type === 'FLY' && CAMPUS_DATA[first.p1]) {
+      selectBuilding(first.p1, first.p2);
+    } else if (first.type === 'ROUTE' && CAMPUS_DATA[first.p1] && CAMPUS_DATA[first.p2]) {
+      draw3DRoute(first.p1, first.p2);
+    }
+  }
+}
+
+function appendChatMessage(role, text, actions = []) {
+  const box = document.getElementById('ai-messages');
+  const wrap = document.createElement('div');
+  wrap.className = role === 'user' ? 'flex justify-end' : 'flex justify-start';
+
+  const formatted = text.replace(/\*\*(.*?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+  let actionHtml = '';
+  if (actions.length > 0) {
+    actionHtml = `<div class="flex flex-wrap gap-1.5 mt-2 pt-2 border-t border-slate-200/70">` +
+      actions.map(a => {
+        if (a.type === 'FLY' && CAMPUS_DATA[a.p1]) {
+          return `<button class="ai-act-btn px-2 py-1 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-800 text-[11px] font-bold transition" data-type="FLY" data-p1="${a.p1}" data-p2="${a.p2}"><i class="fa-solid fa-location-dot mr-1"></i>飛往 ${CAMPUS_DATA[a.p1].name} ${a.p2}</button>`;
+        }
+        if (a.type === 'ROUTE' && CAMPUS_DATA[a.p1] && CAMPUS_DATA[a.p2]) {
+          return `<button class="ai-act-btn px-2 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[11px] font-bold transition" data-type="ROUTE" data-p1="${a.p1}" data-p2="${a.p2}"><i class="fa-solid fa-route mr-1"></i>導航：${CAMPUS_DATA[a.p1].name}→${CAMPUS_DATA[a.p2].name}</button>`;
+        }
+        return '';
+      }).join('') + `</div>`;
+  }
+
+  wrap.innerHTML = role === 'user'
+    ? `<div class="max-w-[85%] rounded-2xl rounded-tr-sm bg-sky-600 text-white px-3.5 py-2 text-xs leading-relaxed shadow-sm">${formatted}</div>`
+    : `<div class="max-w-[92%] rounded-2xl rounded-tl-sm bg-white border border-slate-200 text-slate-800 px-3.5 py-2.5 text-xs leading-relaxed shadow-sm">${formatted}${actionHtml}</div>`;
+
+  wrap.querySelectorAll('.ai-act-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.type === 'FLY') selectBuilding(btn.dataset.p1, btn.dataset.p2);
+      if (btn.dataset.type === 'ROUTE') draw3DRoute(btn.dataset.p1, btn.dataset.p2);
+    });
+  });
+
+  box.appendChild(wrap);
+  box.scrollTop = box.scrollHeight;
+}
+
+function appendTypingIndicator() {
+  const id = 'typing-' + Date.now();
+  const box = document.getElementById('ai-messages');
+  const div = document.createElement('div');
+  div.id = id;
+  div.className = 'flex justify-start';
+  div.innerHTML = `<div class="bg-white border border-slate-200 rounded-2xl px-3.5 py-2.5 flex items-center gap-1.5 shadow-sm"><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span></div>`;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+  return id;
+}
+function removeTypingIndicator(id) {
+  const el = document.getElementById(id);
+  if (el) el.remove();
+}
+
+function speakText(text) {
+  if (!ttsEnabled || !('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.lang = 'zh-TW';
+  utter.rate = 1.05;
+  window.speechSynthesis.speak(utter);
+}
+
+// Guided Multi-Stop Auto Tour
+const TOUR_STOPS = [
+  { id: 'gate', floor: '1F', text: '歡迎來到臺中市立清水高中！這裡是校門與守衛室，我們將從這裡展開 115 學年度 3D 校園導覽。' },
+  { id: 'hongdao', floor: '1F', text: '前方是校園核心弘道樓，一樓設有學務處、教官室與 AED 急救設備，二到五樓為高二高三班級教室。' },
+  { id: 'siwei', floor: '1F', text: '北側的四維樓一樓設有員生社與科辦，二到四樓為高一班級教室，並有空中廊道連接圖書館與科學館。' },
+  { id: 'library', floor: '2F', text: '西側的圖書館二樓擁有先進的 VR 教室、創客教室與閱覽室，一樓則是清水講堂。' },
+  { id: 'science', floor: '1F', text: '東側的科學館設有物理、化學、生物實驗室，外牆旁還有寬敞的自行車遮雨棚。' },
+  { id: 'liuyi', floor: '1F', text: '中東側的六藝樓一樓是教務處與健康中心，二樓是校長室與輔導室，三四樓則有 23 間音樂班琴房。' },
+  { id: 'lexue', floor: '1F', text: '透過橫跨新興路的空中廊道，我們來到樂學樓！這裡有學生餐廳、演藝廳、生態池以及豐富的生活科技與家政專科教室。' },
+  { id: 'activity', floor: '1F', text: '南側的活動中心與桌球室提供完善室內運動空間，旁側即是擁有紅色跑道的戶外運動場區。感謝您的參與！' }
+];
+
+function startAutoTour() {
+  if (isTourRunning) return;
+  isTourRunning = true;
+  document.getElementById('tour-banner').classList.remove('hidden');
+  let idx = 0;
+
+  function nextStop() {
+    if (!isTourRunning || idx >= TOUR_STOPS.length) {
+      stopAutoTour();
+      return;
+    }
+    const stop = TOUR_STOPS[idx];
+    document.getElementById('tour-step-title').textContent = `自動校園導覽 (${idx + 1}/${TOUR_STOPS.length}) · ${CAMPUS_DATA[stop.id].name}`;
+    document.getElementById('tour-step-desc').textContent = stop.text;
+    selectBuilding(stop.id, stop.floor);
+    speakText(stop.text);
+    idx++;
+    tourTimer = setTimeout(nextStop, 6500);
+  }
+  nextStop();
+}
+
+function stopAutoTour() {
+  isTourRunning = false;
+  clearTimeout(tourTimer);
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  document.getElementById('tour-banner').classList.add('hidden');
+}
+
+// ============================================================================
+// 8. ANIMATION LOOP & EVENT BINDINGS
+// ============================================================================
+function animate() {
+  requestAnimationFrame(animate);
+  const now = performance.now();
+
+  if (camAnim.active) {
+    const t = Math.min(1, (now - camAnim.startTime) / camAnim.duration);
+    const ease = 1 - Math.pow(1 - t, 3);
+    camera.position.lerpVectors(camAnim.startPos, camAnim.endPos, ease);
+    controls.target.lerpVectors(camAnim.startTarget, camAnim.endTarget, ease);
+    if (t >= 1) camAnim.active = false;
+  }
+
+  if (selectionHalo && selectionHalo.visible) {
+    const pulse = 1 + Math.sin(now * 0.005) * 0.06;
+    selectionHalo.material.opacity = 0.55 + Math.sin(now * 0.005) * 0.3;
+    selectionHalo.rotation.z += 0.008;
+    const b = CAMPUS_DATA[selectedBuildingId];
+    if (b) {
+      const r = Math.max(b.size.w, b.size.d) * 0.62 * pulse;
+      selectionHalo.scale.set(r, r, 1);
+    }
+  }
+
+  if (routeCurve && routeParticles.length > 0) {
+    routeParticles.forEach(p => {
+      p.userData.t = (p.userData.t + 0.0035) % 1;
+      const pt = routeCurve.getPoint(p.userData.t);
+      p.position.copy(pt);
+    });
+  }
+
+  controls.autoRotate = autoRotate;
+  controls.autoRotateSpeed = 1.2;
+  controls.update();
+  renderer.render(scene, camera);
+  updateLabelsPosition();
+}
+
+function onWindowResize() {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+}
+
+function openLeftSidebar() {
+  document.getElementById('left-sidebar').classList.remove('-translate-x-[120%]');
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.add('hidden'), 2600);
+}
+
+// Bind all DOM events
+window.onload = () => {
+  init3D();
+  initUI();
+
+  // Welcome AI Message
+  appendChatMessage('ai', '嗨！我是清水高中 115學年度 **AI 校園導覽員「清水小幫手」** 👋\n請問您想找哪一間教室、行政處室，或是需要我規劃校內 3D 步行路線呢？');
+
+  // Sidebar & Drawer Toggles
+  document.getElementById('btn-toggle-left').addEventListener('click', () => {
+    document.getElementById('left-sidebar').classList.toggle('-translate-x-[120%]');
+  });
+  document.getElementById('btn-toggle-ai').addEventListener('click', () => {
+    document.getElementById('ai-drawer').classList.toggle('translate-x-[120%]');
+  });
+  document.getElementById('btn-close-ai').addEventListener('click', () => {
+    document.getElementById('ai-drawer').classList.add('translate-x-[120%]');
+  });
+
+  // Inspector & Wayfinding Navigation
+  document.getElementById('btn-back-directory').addEventListener('click', () => {
+    document.getElementById('view-inspector').classList.add('hidden');
+    document.getElementById('view-directory').classList.remove('hidden');
+  });
+  document.getElementById('btn-open-wayfinding').addEventListener('click', () => {
+    document.getElementById('view-directory').classList.add('hidden');
+    document.getElementById('view-inspector').classList.add('hidden');
+    document.getElementById('view-wayfinding').classList.remove('hidden');
+  });
+  document.getElementById('btn-back-from-nav').addEventListener('click', () => {
+    document.getElementById('view-wayfinding').classList.add('hidden');
+    document.getElementById('view-directory').classList.remove('hidden');
+  });
+  document.getElementById('btn-nav-to-this').addEventListener('click', () => {
+    if (!selectedBuildingId) return;
+    document.getElementById('nav-end').value = selectedBuildingId;
+    document.getElementById('view-inspector').classList.add('hidden');
+    document.getElementById('view-wayfinding').classList.remove('hidden');
+    draw3DRoute(document.getElementById('nav-start').value, selectedBuildingId);
+  });
+  document.getElementById('btn-start-route').addEventListener('click', () => {
+    draw3DRoute(document.getElementById('nav-start').value, document.getElementById('nav-end').value);
+  });
+  document.getElementById('btn-clear-route').addEventListener('click', () => {
+    clear3DRoute();
+    showToast('已清除 3D 導航路線');
+  });
+
+  // Search
+  const searchInput = document.getElementById('global-search');
+  searchInput.addEventListener('input', (e) => handleGlobalSearch(e.target.value));
+  document.getElementById('btn-clear-search').addEventListener('click', () => {
+    searchInput.value = '';
+    handleGlobalSearch('');
+  });
+
+  // Lighting & Visual Style
+  document.getElementById('btn-lighting').addEventListener('click', cycleLighting);
+  document.getElementById('btn-style-mode').addEventListener('click', toggleStyleMode);
+
+  // Camera Presets
+  const CAM_PRESETS = {
+    overview:  { pos: { x: -55, y: 62, z: 82 }, target: { x: 0, y: 0, z: 12 } },
+    topdown:   { pos: { x: 0, y: 128, z: 16 },  target: { x: 0, y: 0, z: 14 } },
+    gate:      { pos: { x: -64, y: 16, z: 16 }, target: { x: -18, y: 5, z: 10 } },
+    skybridge: { pos: { x: 20, y: 24, z: 62 },  target: { x: 20, y: 7, z: 28 } }
+  };
+  document.querySelectorAll('.cam-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.cam-btn').forEach(b => {
+        b.classList.remove('bg-sky-600', 'text-white');
+        b.classList.add('text-slate-700');
+      });
+      btn.classList.add('bg-sky-600', 'text-white');
+      btn.classList.remove('text-slate-700');
+      const p = CAM_PRESETS[btn.dataset.cam];
+      if (p) flyCameraTo(p.pos, p.target);
+    });
+  });
+
+  document.getElementById('btn-autorotate').addEventListener('click', (e) => {
+    autoRotate = !autoRotate;
+    e.currentTarget.classList.toggle('bg-sky-100', autoRotate);
+    e.currentTarget.classList.toggle('text-sky-700', autoRotate);
+  });
+
+  // AI Form & Presets
+  document.getElementById('ai-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const inp = document.getElementById('ai-input');
+    const val = inp.value.trim();
+    if (!val) return;
+    inp.value = '';
+    askAI(val);
+  });
+  document.querySelectorAll('.preset-q').forEach(btn => {
+    btn.addEventListener('click', () => askAI(btn.textContent));
+  });
+
+  // TTS Toggle
+  document.getElementById('btn-tts-toggle').addEventListener('click', () => {
+    ttsEnabled = !ttsEnabled;
+    document.getElementById('icon-tts').className = ttsEnabled ? 'fa-solid fa-volume-high' : 'fa-solid fa-volume-xmark';
+    if (!ttsEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+    showToast(ttsEnabled ? '已開啟 AI 語音朗讀' : '已靜音 AI 語音朗讀');
+  });
+
+  // Voice Input
+  document.getElementById('btn-voice-input').addEventListener('click', () => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { showToast('您的瀏覽器不支援語音輸入'); return; }
+    const rec = new SR();
+    rec.lang = 'zh-TW';
+    rec.onstart = () => showToast('請開始說話...');
+    rec.onresult = (e) => {
+      const transcript = e.results[0][0].transcript;
+      document.getElementById('ai-input').value = transcript;
+      askAI(transcript);
+    };
+    rec.start();
+  });
+
+  // Auto Tour
+  document.getElementById('btn-auto-tour').addEventListener('click', startAutoTour);
+  document.getElementById('btn-stop-tour').addEventListener('click', stopAutoTour);
+
+  // Settings Modal
+  const modal = document.getElementById('settings-modal');
+  const cfgMode = document.getElementById('cfg-mode');
+  const syncModalFields = () => {
+    document.getElementById('cfg-proxy-box').classList.toggle('hidden', cfgMode.value !== 'proxy');
+    document.getElementById('cfg-key-box').classList.toggle('hidden', cfgMode.value !== 'direct');
+  };
+  cfgMode.addEventListener('change', syncModalFields);
+
+  document.getElementById('btn-open-settings').addEventListener('click', () => {
+    cfgMode.value = localStorage.getItem('cs_cfg_mode') || 'auto';
+    document.getElementById('cfg-proxy-url').value = localStorage.getItem('cs_proxy_url') || '/api/gemini';
+    document.getElementById('cfg-api-key').value = localStorage.getItem('cs_api_key') || '';
+    syncModalFields();
+    modal.classList.remove('hidden');
+  });
+  const closeModal = () => modal.classList.add('hidden');
+  document.getElementById('btn-close-settings').addEventListener('click', closeModal);
+  document.getElementById('btn-cancel-settings').addEventListener('click', closeModal);
+  document.getElementById('btn-save-settings').addEventListener('click', () => {
+    localStorage.setItem('cs_cfg_mode', cfgMode.value);
+    localStorage.setItem('cs_proxy_url', document.getElementById('cfg-proxy-url').value.trim() || '/api/gemini');
+    localStorage.setItem('cs_api_key', document.getElementById('cfg-api-key').value.trim());
+    closeModal();
+    showToast('已儲存 Cloudflare / AI 設定');
+  });
+};
+</script>
+</body>
+</html>
